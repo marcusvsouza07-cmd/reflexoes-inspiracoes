@@ -1,0 +1,213 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Painel Administrativo">
+  <section
+    id="admin-panel"
+    class="max-w-6xl mx-auto px-4 py-12 hidden"
+  >
+    <div class="flex flex-col sm:flex-row justify-between gap-4 mb-10">
+      <div>
+        <h1 class="text-4xl font-bold mb-2">
+          Painel Administrativo
+        </h1>
+        <p class="text-gray-600 dark:text-gray-400">
+          Reflexões & Inspirações
+        </p>
+      </div>
+
+      <button
+        id="logout"
+        type="button"
+        class="bg-red-600 hover:bg-red-700 text-white px-5 py-3 rounded-lg"
+      >
+        Sair
+      </button>
+    </div>
+
+    <div class="grid md:grid-cols-3 gap-6 mb-10">
+      <div class="border dark:border-gray-800 rounded-xl p-6">
+        <h2 class="font-semibold mb-2">Artigos</h2>
+        <p id="total-posts" class="text-3xl font-bold">0</p>
+      </div>
+
+      <div class="border dark:border-gray-800 rounded-xl p-6">
+        <h2 class="font-semibold mb-2">Publicados</h2>
+        <p id="published-posts" class="text-3xl font-bold text-green-600">0</p>
+      </div>
+
+      <div class="border dark:border-gray-800 rounded-xl p-6">
+        <h2 class="font-semibold mb-2">Rascunhos</h2>
+        <p id="draft-posts" class="text-3xl font-bold text-amber-600">0</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
+      <h2 class="text-2xl font-bold">Gerenciar artigos</h2>
+
+      <a
+        href="/admin/novo-artigo"
+        class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-lg"
+      >
+        + Novo artigo
+      </a>
+    </div>
+
+    <div id="posts-list" class="space-y-4"></div>
+  </section>
+
+  <p id="admin-status" role="status" aria-live="polite" class="text-center py-20">
+    Verificando acesso administrativo...
+  </p>
+</BaseLayout>
+
+<script>
+  import { supabase } from '../../lib/supabase';
+
+  async function initializeDashboard() {
+    const status = document.getElementById('admin-status');
+    const panel = document.getElementById('admin-panel');
+    const list = document.getElementById('posts-list');
+
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !auth.user) {
+      window.location.replace('/admin/login');
+      return;
+    }
+
+    const { data: admin, error: adminError } = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', auth.user.id)
+      .maybeSingle();
+
+    if (adminError || !admin) {
+      await supabase.auth.signOut();
+      window.location.replace('/admin/login');
+      return;
+    }
+
+    const { data: posts, error } = await supabase
+      .from('posts')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (status) status.textContent = 'Erro ao carregar artigos: ' + error.message;
+      return;
+    }
+
+    const allPosts = posts ?? [];
+    const published = allPosts.filter((post) => post.published);
+    const drafts = allPosts.filter((post) => !post.published);
+
+    document.getElementById('total-posts')!.textContent = String(allPosts.length);
+    document.getElementById('published-posts')!.textContent = String(published.length);
+    document.getElementById('draft-posts')!.textContent = String(drafts.length);
+
+    if (list) {
+      list.replaceChildren();
+
+      if (allPosts.length === 0) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Nenhum artigo cadastrado.';
+        list.appendChild(empty);
+      }
+
+      for (const post of allPosts) {
+        const article = document.createElement('article');
+        article.className =
+          'border dark:border-gray-800 rounded-xl p-5 bg-white dark:bg-gray-900';
+
+        const title = document.createElement('h3');
+        title.className = 'text-xl font-semibold';
+        title.textContent = post.title ?? 'Sem título';
+
+        const info = document.createElement('p');
+        info.className = 'text-sm text-gray-500 mt-2';
+        info.textContent =
+          `${post.category ?? 'Sem categoria'} | ${post.published ? 'Publicado' : 'Rascunho'}`;
+
+        const actions = document.createElement('div');
+        actions.className = 'flex flex-wrap gap-3 mt-4';
+
+        const edit = document.createElement('a');
+        edit.href = `/admin/editar-artigo?id=${encodeURIComponent(post.id)}`;
+        edit.textContent = 'Editar';
+        edit.className = 'text-indigo-600 hover:underline';
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.textContent = post.published ? 'Despublicar' : 'Publicar';
+        toggle.className = 'text-amber-600 hover:underline';
+
+        toggle.addEventListener('click', async () => {
+          toggle.disabled = true;
+
+          const { error } = await supabase
+            .from('posts')
+            .update({
+              published: !post.published,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', post.id)
+            .select('id')
+            .single();
+
+          if (error) {
+            alert('Erro ao alterar publicação: ' + error.message);
+            toggle.disabled = false;
+            return;
+          }
+
+          await initializeDashboard();
+        });
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Excluir';
+        remove.className = 'text-red-600 hover:underline';
+
+        remove.addEventListener('click', async () => {
+          if (!confirm(`Deseja realmente excluir "${post.title}"?`)) return;
+
+          remove.disabled = true;
+
+          const { error } = await supabase
+            .from('posts')
+            .delete()
+            .eq('id', post.id)
+            .select('id')
+            .single();
+
+          if (error) {
+            alert('Erro ao excluir: ' + error.message);
+            remove.disabled = false;
+            return;
+          }
+
+          await initializeDashboard();
+        });
+
+        actions.append(edit, toggle, remove);
+        article.append(title, info, actions);
+        list.appendChild(article);
+      }
+    }
+
+    status?.classList.add('hidden');
+    panel?.classList.remove('hidden');
+  }
+
+  document.getElementById('logout')?.addEventListener('click', async () => {
+    await supabase.auth.signOut();
+    window.location.replace('/admin/login');
+  });
+
+  initializeDashboard().catch(() => {
+    const status = document.getElementById('admin-status');
+    if (status) status.textContent = 'Não foi possível carregar o painel.';
+  });
+</script>

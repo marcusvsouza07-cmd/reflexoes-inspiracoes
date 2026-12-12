@@ -1,0 +1,173 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Redefinir Senha">
+
+  <section class="min-h-[70vh] flex items-center justify-center px-4 py-12">
+
+    <div class="w-full max-w-md p-8 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+
+      <h1 class="text-3xl font-bold mb-4 text-center">
+        Redefinir senha
+      </h1>
+
+      <p class="text-gray-600 dark:text-gray-400 text-center mb-8">
+        Crie uma nova senha para acessar o painel administrativo.
+      </p>
+
+      <form id="reset-form" class="space-y-5 hidden">
+
+        <div>
+          <label for="password" class="block mb-2">
+            Nova senha
+          </label>
+
+          <input
+            id="password"
+            type="password"
+            required
+            minlength="12"
+            autocomplete="new-password"
+            class="w-full p-3 rounded-lg border bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+          />
+        </div>
+
+        <div>
+          <label for="confirm-password" class="block mb-2">
+            Confirmar nova senha
+          </label>
+
+          <input
+            id="confirm-password"
+            type="password"
+            required
+            minlength="12"
+            autocomplete="new-password"
+            class="w-full p-3 rounded-lg border bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+          />
+        </div>
+
+        <button
+          id="save-button"
+          type="submit"
+          class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg"
+        >
+          Salvar nova senha
+        </button>
+
+      </form>
+
+      <p id="message" role="status" aria-live="polite" class="text-center mt-5">
+        Verificando link de recuperação...
+      </p>
+
+      <a
+        href="/admin/login"
+        class="block text-center mt-6 text-indigo-600 hover:underline"
+      >
+        Voltar ao login
+      </a>
+
+    </div>
+
+  </section>
+
+</BaseLayout>
+
+<script>
+  import { supabase } from '../../lib/supabase';
+
+  const form = document.getElementById('reset-form') as HTMLFormElement;
+  const message = document.getElementById('message') as HTMLParagraphElement;
+  const button = document.getElementById('save-button') as HTMLButtonElement;
+
+  let recoveryAuthorized = false;
+
+  const hashParams = new URLSearchParams(
+    window.location.hash.substring(1)
+  );
+
+  const isRecoveryLink =
+    hashParams.get('type') === 'recovery';
+
+  const linkError = hashParams.get('error');
+
+  if (linkError) {
+    message.textContent =
+      'Link inválido ou expirado. Solicite uma nova recuperação.';
+  } else if (!isRecoveryLink) {
+    message.textContent =
+      'Abra esta página usando um link de recuperação de senha.';
+  } else {
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (event === 'PASSWORD_RECOVERY' && session?.user) {
+          recoveryAuthorized = true;
+          form.classList.remove('hidden');
+          message.textContent = '';
+        }
+      }
+    );
+
+    setTimeout(() => {
+      if (!recoveryAuthorized) {
+        message.textContent =
+          'Não foi possível validar o link. Solicite uma nova recuperação.';
+      }
+    }, 5000);
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    if (!recoveryAuthorized) {
+      message.textContent = 'Recuperação não autorizada.';
+      return;
+    }
+
+    const password = (
+      document.getElementById('password') as HTMLInputElement
+    ).value;
+
+    const confirmation = (
+      document.getElementById('confirm-password') as HTMLInputElement
+    ).value;
+
+    if (password !== confirmation) {
+      message.textContent = 'As senhas não coincidem.';
+      return;
+    }
+
+    if (password.length < 12) {
+      message.textContent =
+        'A senha deve ter pelo menos 12 caracteres.';
+      return;
+    }
+
+    button.disabled = true;
+    message.textContent = 'Atualizando senha...';
+
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password
+      });
+
+      if (error) {
+        message.textContent =
+          'Erro ao atualizar senha: ' + error.message;
+        return;
+      }
+
+      await supabase.auth.signOut();
+
+      message.textContent = 'Senha atualizada com sucesso!';
+      window.location.replace('/admin/login');
+
+    } catch {
+      message.textContent = 'Erro de conexão.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
